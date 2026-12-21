@@ -72,6 +72,17 @@ test('entries come newest first and can be narrowed by kind of action', () => {
   assert.deepEqual(filterAudit(log, { group: 'people', q: '' }).map((e) => e.id), ['AUD-4']);
   assert.deepEqual(filterAudit(log, { group: 'access', q: '' }).map((e) => e.id), ['AUD-1']);
   assert.deepEqual(filterAudit(log, { group: 'staff', q: '' }), []);
+  assert.deepEqual(filterAudit(log, { group: 'money', q: '' }), []);
+});
+
+test('money actions have their own group and labels', () => {
+  let log: AuditEntry[] = [];
+  log = appendAudit(log, actor, 'payment.refund', { type: 'payment', id: 'PAY-1', label: 'PAY-1' }, at(1), 'Damaged');
+  log = appendAudit(log, actor, 'payout.paid', { type: 'payout', id: 'PO-1', label: 'PO-1' }, at(2), 'REF123');
+  log = appendAudit(log, actor, 'auth.sign_in', { type: 'session', id: 'owner', label: 'x' }, at(3));
+  assert.deepEqual(filterAudit(log, { group: 'money', q: '' }).map((e) => e.id), ['AUD-2', 'AUD-1']);
+  assert.equal(auditActionLabels['payment.export'], 'Exported payments');
+  assert.equal(auditActionLabels['payout.cancel'], 'Cancelled a payout');
 });
 
 test('entries can be found by who, what or why', () => {

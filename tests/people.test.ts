@@ -61,23 +61,23 @@ test('a driver in the middle of a delivery cannot be suspended', () => {
 });
 
 test('customer numbers add up from their deliveries', () => {
-  const stats = customerStats('cus-1', seed.deliveries);
+  const stats = customerStats('cus-1', seed.deliveries, seed.payments);
   const mine = seed.deliveries.filter((d) => d.customer.id === 'cus-1');
   assert.equal(stats.deliveries, mine.length);
   assert.equal(stats.completed, mine.filter((d) => d.status === 'completed').length);
   assert.ok(stats.spent > 0);
-  assert.deepEqual(customerStats('cus-10', seed.deliveries), { deliveries: 0, completed: 0, spent: 0, lastDeliveryAt: undefined });
+  assert.deepEqual(customerStats('cus-10', seed.deliveries, seed.payments), { deliveries: 0, completed: 0, spent: 0, lastDeliveryAt: undefined });
 });
 
 test('driver numbers count only completed work as earnings, tips included', () => {
-  const stats = driverStats('driver-1', seed.deliveries);
+  const stats = driverStats('driver-1', seed.deliveries, seed.payments);
   const done = seed.deliveries.filter((d) => d.driver.id === 'driver-1' && d.status === 'completed');
   assert.equal(stats.earnings, done.reduce((s, d) => s + d.driverFare + (d.tip ?? 0), 0));
   assert.equal(stats.completed, done.length);
   assert.ok(stats.active > 0);
   const stars = done.flatMap((d) => (d.rating ? [d.rating.stars] : []));
   assert.equal(stats.ratingCount, stars.length);
-  assert.equal(driverStats('driver-4', seed.deliveries).averageRating, undefined);
+  assert.equal(driverStats('driver-4', seed.deliveries, seed.payments).averageRating, undefined);
 });
 
 test('the people filter defaults to everyone and ignores nonsense', () => {

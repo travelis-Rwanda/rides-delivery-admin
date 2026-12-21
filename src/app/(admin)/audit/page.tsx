@@ -17,6 +17,8 @@ const targetLabels = {
   driver: "Driver",
   merchant: "Shop or restaurant",
   staff: "Staff",
+  payment: "Payment",
+  payout: "Payout",
 } as const;
 
 export default async function AuditPage(props: PageProps<"/audit">) {

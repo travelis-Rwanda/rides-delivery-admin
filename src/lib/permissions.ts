@@ -10,8 +10,8 @@ export const roleLabels: Record<Role, string> = {
 export const roleDescriptions: Record<Role, string> = {
   owner: 'Everything, including staff accounts and the audit log.',
   reviewer: 'Approves or rejects registrations. Can view deliveries and people.',
-  support: 'Handles customers and drivers. Can suspend and reactivate accounts.',
-  finance: 'Read-only view of deliveries and people. Payments arrive in a later update.',
+  support: 'Handles customers and drivers. Can suspend and reactivate accounts and look up payments.',
+  finance: 'Payments, refunds, exports and driver payouts. Can view deliveries and people.',
 };
 
 export const roles: readonly Role[] = ['owner', 'reviewer', 'support', 'finance'];
@@ -26,10 +26,23 @@ const grants: Record<Role, readonly Permission[]> = {
     'people.suspend',
     'staff.manage',
     'audit.view',
+    'payments.view',
+    'payments.refund',
+    'payments.export',
+    'payouts.view',
+    'payouts.manage',
   ],
   reviewer: ['reviews.view', 'reviews.decide', 'deliveries.view', 'people.view'],
-  support: ['reviews.view', 'deliveries.view', 'people.view', 'people.suspend'],
-  finance: ['deliveries.view', 'people.view'],
+  support: ['reviews.view', 'deliveries.view', 'people.view', 'people.suspend', 'payments.view'],
+  finance: [
+    'deliveries.view',
+    'people.view',
+    'payments.view',
+    'payments.refund',
+    'payments.export',
+    'payouts.view',
+    'payouts.manage',
+  ],
 };
 
 export const can = (role: Role, permission: Permission) =>

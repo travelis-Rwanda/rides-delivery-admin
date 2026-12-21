@@ -1,7 +1,9 @@
-import { breakdownOf, completedAt, driverEarnings, isActive } from './deliveries';
+import { completedAt, isActive } from './deliveries';
+import { earningLines } from './payouts';
 import type {
   AccountStatus,
   Delivery,
+  Payment,
   Suspension,
 } from './types';
 
@@ -49,17 +51,23 @@ export function suspensionBlock(driverId: string, deliveries: Delivery[]): strin
 export type CustomerStats = {
   deliveries: number;
   completed: number;
-  spent: number; // everything they paid, packaging included
+  spent: number; // what they paid for deliveries, packaging included, minus refunds
   lastDeliveryAt?: string;
 };
 
-export function customerStats(customerId: string, deliveries: Delivery[]): CustomerStats {
+export function customerStats(
+  customerId: string,
+  deliveries: Delivery[],
+  payments: Payment[],
+): CustomerStats {
   const mine = deliveries.filter((d) => d.customer.id === customerId);
   const last = mine.map((d) => d.history[0].at).sort().at(-1);
   return {
     deliveries: mine.length,
     completed: mine.filter((d) => d.status === 'completed').length,
-    spent: mine.reduce((sum, d) => sum + breakdownOf(d).total, 0),
+    spent: payments
+      .filter((p) => p.customerId === customerId && p.kind === 'delivery' && p.status === 'succeeded')
+      .reduce((sum, p) => sum + p.amount, 0),
     lastDeliveryAt: last,
   };
 }
@@ -68,13 +76,17 @@ export type DriverStats = {
   deliveries: number;
   completed: number;
   active: number;
-  earnings: number; // fare plus tips on completed deliveries
+  earnings: number; // fare plus tips on completed deliveries, minus anything refunded
   ratingCount: number;
   averageRating?: number;
   lastCompletedAt?: string;
 };
 
-export function driverStats(driverId: string, deliveries: Delivery[]): DriverStats {
+export function driverStats(
+  driverId: string,
+  deliveries: Delivery[],
+  payments: Payment[],
+): DriverStats {
   const mine = deliveries.filter((d) => d.driver.id === driverId);
   const done = mine.filter((d) => d.status === 'completed');
   const stars = done.flatMap((d) => (d.rating ? [d.rating.stars] : []));
@@ -82,7 +94,7 @@ export function driverStats(driverId: string, deliveries: Delivery[]): DriverSta
     deliveries: mine.length,
     completed: done.length,
     active: mine.filter(isActive).length,
-    earnings: done.reduce((sum, d) => sum + driverEarnings(d), 0),
+    earnings: earningLines(driverId, deliveries, payments).reduce((sum, l) => sum + l.amount, 0),
     ratingCount: stars.length,
     averageRating: stars.length
       ? Math.round((stars.reduce((a, b) => a + b, 0) / stars.length) * 10) / 10

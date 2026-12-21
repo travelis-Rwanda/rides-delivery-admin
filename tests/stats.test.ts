@@ -2,13 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { buildSeed } from '../src/lib/data/seed';
-import { breakdownOf } from '../src/lib/deliveries';
 import { dashboardStats } from '../src/lib/stats';
 
 // Noon in Kigali on 20 November 2026.
 const NOW = Date.parse('2026-11-20T10:00:00Z');
 const seed = buildSeed(NOW);
-const stats = dashboardStats(seed.reviews, seed.deliveries, seed.failedPayments, NOW);
+const stats = dashboardStats(seed.reviews, seed.deliveries, seed.payments, NOW);
 
 test('pending registrations are counted by type', () => {
   const pending = seed.reviews.filter((r) => r.status === 'pending');
@@ -34,22 +33,23 @@ test('today is counted on the Kigali clock', () => {
   // Midnight Kigali is 22:00 UTC. Move "now" to just after it, and everything
   // seeded "hours ago" falls on the previous day.
   const earlyMorning = Date.parse('2026-11-20T22:05:00Z');
-  const early = dashboardStats(seed.reviews, seed.deliveries, seed.failedPayments, earlyMorning);
+  const early = dashboardStats(seed.reviews, seed.deliveries, seed.payments, earlyMorning);
   assert.equal(early.completedToday, 0);
   assert.equal(early.paidToday, 0);
 });
 
-test('money paid today is what customers actually paid, packaging included', () => {
+test('money paid today is what customers actually paid, tips included, refunds not', () => {
   const startOfToday = Date.parse('2026-11-19T22:00:00Z');
-  const expected = seed.deliveries
-    .filter((d) => Date.parse(d.history[0].at) >= startOfToday)
-    .reduce((sum, d) => sum + breakdownOf(d).total, 0);
+  const expected = seed.payments
+    .filter((p) => p.status === 'succeeded' && Date.parse(p.completedAt ?? p.createdAt) >= startOfToday)
+    .reduce((sum, p) => sum + p.amount, 0);
   assert.equal(stats.paidToday, expected);
   assert.ok(stats.paidToday > 0);
 });
 
 test('only payments that failed in the last week need attention', () => {
-  const old = seed.failedPayments.filter((p) => Date.parse(p.at) < NOW - 7 * 86_400_000);
+  const failed = seed.payments.filter((p) => p.status === 'failed');
+  const old = failed.filter((p) => Date.parse(p.createdAt) < NOW - 7 * 86_400_000);
   assert.ok(old.length > 0, 'the seed includes an old failure');
-  assert.equal(stats.failedPayments, seed.failedPayments.length - old.length);
+  assert.equal(stats.failedPayments, failed.length - old.length);
 });

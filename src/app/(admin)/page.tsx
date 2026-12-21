@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: "Dashboard" };
 
 export default async function DashboardPage() {
   const {
-    stats, nowMs, waiting, failedPayments, inProgress, seesReviews, seesDeliveries,
+    stats, nowMs, waiting, failedPayments, inProgress, seesReviews, seesDeliveries, seesPayments,
   } = await getDashboard();
 
   const pending = stats.pendingReviews;
@@ -48,7 +48,7 @@ export default async function DashboardPage() {
           value={stats.completedToday}
           href="/deliveries?status=completed"
         />}
-        {seesDeliveries && <StatCard
+        {seesPayments && <StatCard
           label="Paid by customers today"
           value={formatRwf(stats.paidToday)}
           hint={
@@ -56,7 +56,7 @@ export default async function DashboardPage() {
               ? `${stats.failedPayments} failed payments this week`
               : "No failed payments this week"
           }
-          href="/deliveries?status=all"
+          href="/payments"
         />}
       </div>
 
@@ -93,7 +93,7 @@ export default async function DashboardPage() {
           )}
         </Card>}
 
-        {seesDeliveries && <Card title="Failed payments">
+        {seesPayments && <Card title="Failed payments" action={<Link href="/payments?status=failed&period=all" className="text-sm font-medium text-link hover:underline">See all</Link>}>
           {failedPayments.length === 0 ? (
             <EmptyState title="No failed payments" />
           ) : (
@@ -101,11 +101,11 @@ export default async function DashboardPage() {
               {failedPayments.map((payment) => (
                 <li key={payment.id} className="py-3">
                   <div className="flex items-center justify-between gap-3">
-                    <span className="text-sm font-medium">{payment.customer}</span>
+                    <span className="text-sm font-medium">{payment.customerName}</span>
                     <span className="text-sm">{formatRwf(payment.amount)}</span>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    {payment.reason} · {timeAgo(payment.at, nowMs)}
+                    {payment.failureReason} · {timeAgo(payment.createdAt, nowMs)}
                   </p>
                 </li>
               ))}

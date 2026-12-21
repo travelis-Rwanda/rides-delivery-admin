@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
 
 import { tripStatusLabels } from "@/lib/deliveries";
+import { paymentStatusLabels } from "@/lib/payments";
 import { reviewKindLabels, reviewStatusLabels } from "@/lib/reviews";
-import type { ReviewKind, ReviewStatus, TripStatus } from "@/lib/types";
+import type { PaymentStatus, PayoutStatus, ReviewKind, ReviewStatus, TripStatus } from "@/lib/types";
 
 type Tone = "neutral" | "success" | "warning" | "danger" | "info" | "primary";
 
@@ -64,4 +65,30 @@ export const AccountStatusBadge = ({ status }: { status: "active" | "suspended" 
   <Badge tone={status === "active" ? "success" : "danger"}>
     {status === "active" ? "Active" : "Suspended"}
   </Badge>
+);
+
+const paymentTone: Record<PaymentStatus, Tone> = {
+  succeeded: "success",
+  pending: "warning",
+  failed: "danger",
+  refunded: "neutral",
+};
+
+export const PaymentStatusBadge = ({ status }: { status: PaymentStatus }) => (
+  <Badge tone={paymentTone[status]}>{paymentStatusLabels[status]}</Badge>
+);
+
+const payoutTone: Record<PayoutStatus, Tone> = {
+  pending: "warning",
+  paid: "success",
+  cancelled: "neutral",
+};
+const payoutLabels: Record<PayoutStatus, string> = {
+  pending: "Waiting to be paid",
+  paid: "Paid",
+  cancelled: "Cancelled",
+};
+
+export const PayoutStatusBadge = ({ status }: { status: PayoutStatus }) => (
+  <Badge tone={payoutTone[status]}>{payoutLabels[status]}</Badge>
 );

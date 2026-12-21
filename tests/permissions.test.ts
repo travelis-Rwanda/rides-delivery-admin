@@ -7,6 +7,7 @@ import type { Permission } from '../src/lib/types';
 const everything: Permission[] = [
   'reviews.view', 'reviews.decide', 'deliveries.view', 'people.view',
   'people.suspend', 'staff.manage', 'audit.view',
+  'payments.view', 'payments.refund', 'payments.export', 'payouts.view', 'payouts.manage',
 ];
 
 test('the owner can do everything', () => {
@@ -31,17 +32,30 @@ test('support suspends accounts but cannot decide registrations', () => {
   assert.equal(can('support', 'reviews.view'), true);
 });
 
-test('finance only reads: no decisions, no suspensions, no registrations', () => {
-  assert.equal(can('finance', 'deliveries.view'), true);
-  assert.equal(can('finance', 'people.view'), true);
-  for (const p of ['reviews.view', 'reviews.decide', 'people.suspend'] as const)
+test('finance handles the money but cannot decide registrations or suspend anyone', () => {
+  for (const p of ['payments.view', 'payments.refund', 'payments.export', 'payouts.view', 'payouts.manage', 'deliveries.view', 'people.view'] as const)
+    assert.equal(can('finance', p), true, p);
+  for (const p of ['reviews.view', 'reviews.decide', 'people.suspend', 'staff.manage', 'audit.view'] as const)
     assert.equal(can('finance', p), false, p);
+});
+
+test('support can look payments up but cannot refund, export or pay anyone', () => {
+  assert.equal(can('support', 'payments.view'), true);
+  for (const p of ['payments.refund', 'payments.export', 'payouts.view', 'payouts.manage'] as const)
+    assert.equal(can('support', p), false, p);
+});
+
+test('a reviewer has no access to any money', () => {
+  for (const p of ['payments.view', 'payments.refund', 'payments.export', 'payouts.view', 'payouts.manage'] as const)
+    assert.equal(can('reviewer', p), false, p);
 });
 
 test('nobody can change something they cannot also see', () => {
   for (const role of roles) {
     if (can(role, 'reviews.decide')) assert.ok(can(role, 'reviews.view'), role);
     if (can(role, 'people.suspend')) assert.ok(can(role, 'people.view'), role);
+    if (can(role, 'payments.refund') || can(role, 'payments.export')) assert.ok(can(role, 'payments.view'), role);
+    if (can(role, 'payouts.manage')) assert.ok(can(role, 'payouts.view'), role);
   }
 });
 

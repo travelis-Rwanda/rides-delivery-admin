@@ -12,6 +12,15 @@ import {
 } from '../filters';
 import { can } from '../permissions';
 import {
+  filterPayments,
+  paymentsCsv,
+  refund,
+  refundBlock,
+  summarizePayments,
+  type PaymentFilter,
+} from '../payments';
+import { cancelPayout, createPayout, markPaid, owedByDriver, owedLines, summarizePayouts } from '../payouts';
+import {
   customerStats,
   driverStats,
   filterPeople,
@@ -53,7 +62,7 @@ import { getStore } from './store';
 //   of a copy frozen when the site was built.
 
 export type Outcome = { ok: true } | { ok: false; error: string };
-const denied: Outcome = { ok: false, error: 'You do not have permission to do that.' };
+const denied = { ok: false as const, error: 'You do not have permission to do that.' };
 
 // For changes: no redirect, just a clear "no" the form can show.
 async function actor(permission: Permission): Promise<Admin | undefined> {
@@ -147,21 +156,23 @@ export async function getDelivery(id: string): Promise<Delivery | undefined> {
 export async function getDashboard() {
   const admin = await requireAdmin();
   await connection();
-  const { reviews, deliveries, failedPayments } = getStore();
+  const { reviews, deliveries, payments } = getStore();
   const nowMs = Date.now();
   const seesReviews = can(admin.role, 'reviews.view');
   const seesDeliveries = can(admin.role, 'deliveries.view');
+  const seesPayments = can(admin.role, 'payments.view');
   return {
     nowMs,
     admin,
     stats: dashboardStats(
       seesReviews ? reviews : [],
       seesDeliveries ? deliveries : [],
-      seesDeliveries ? failedPayments : [],
+      seesPayments ? payments : [],
       nowMs,
     ),
     seesReviews,
     seesDeliveries,
+    seesPayments,
     // The registrations that have waited longest come first.
     waiting: seesReviews
       ? reviews
@@ -169,8 +180,11 @@ export async function getDashboard() {
           .sort((a, b) => Date.parse(a.submittedAt) - Date.parse(b.submittedAt))
           .slice(0, 5)
       : [],
-    failedPayments: seesDeliveries
-      ? [...failedPayments].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 5)
+    failedPayments: seesPayments
+      ? payments
+          .filter((p) => p.status === 'failed')
+          .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+          .slice(0, 5)
       : [],
     inProgress: seesDeliveries
       ? deliveries
@@ -186,22 +200,22 @@ export async function getDashboard() {
 export async function listCustomers(filter: PeopleFilter) {
   await requirePermission('people.view');
   await connection();
-  const { customers, deliveries } = getStore();
+  const { customers, deliveries, payments } = getStore();
   return filterPeople(customers, filter, (c) => [c.email ?? '']).map((customer) => ({
     customer,
-    stats: customerStats(customer.id, deliveries),
+    stats: customerStats(customer.id, deliveries, payments),
   }));
 }
 
 export async function getCustomer(id: string) {
   await requirePermission('people.view');
   await connection();
-  const { customers, deliveries } = getStore();
+  const { customers, deliveries, payments } = getStore();
   const customer = customers.find((c) => c.id === id);
   if (!customer) return undefined;
   return {
     customer,
-    stats: customerStats(id, deliveries),
+    stats: customerStats(id, deliveries, payments),
     deliveries: deliveries
       .filter((d) => d.customer.id === id)
       .sort((a, b) => Date.parse(lastEventAt(b)) - Date.parse(lastEventAt(a))),
@@ -211,22 +225,22 @@ export async function getCustomer(id: string) {
 export async function listDrivers(filter: PeopleFilter) {
   await requirePermission('people.view');
   await connection();
-  const { drivers, deliveries } = getStore();
+  const { drivers, deliveries, payments } = getStore();
   return filterPeople(drivers, filter, (d) => [d.vehicle, d.plate]).map((driver) => ({
     driver,
-    stats: driverStats(driver.id, deliveries),
+    stats: driverStats(driver.id, deliveries, payments),
   }));
 }
 
 export async function getDriver(id: string) {
   await requirePermission('people.view');
   await connection();
-  const { drivers, deliveries } = getStore();
+  const { drivers, deliveries, payments } = getStore();
   const driver = drivers.find((d) => d.id === id);
   if (!driver) return undefined;
   return {
     driver,
-    stats: driverStats(id, deliveries),
+    stats: driverStats(id, deliveries, payments),
     deliveries: deliveries
       .filter((d) => d.driver.id === id)
       .sort((a, b) => Date.parse(lastEventAt(b)) - Date.parse(lastEventAt(a))),
@@ -359,6 +373,131 @@ export async function listAudit(filter: AuditFilter) {
 export async function recordSignOut(admin: Admin) {
   await connection();
   record(admin, 'auth.sign_out', { type: 'session', id: admin.id, label: admin.name });
+}
+
+// ---------------- Payments ----------------
+
+export async function listPayments(filter: PaymentFilter) {
+  await requirePermission('payments.view');
+  await connection();
+  const { payments, deliveries } = getStore();
+  const nowMs = Date.now();
+  const shown = filterPayments(payments, filter, nowMs);
+  return { payments: shown, summary: summarizePayments(shown, deliveries), nowMs };
+}
+
+export async function getPayment(id: string) {
+  await requirePermission('payments.view');
+  await connection();
+  const { payments, deliveries, payouts } = getStore();
+  const payment = payments.find((p) => p.id === id);
+  if (!payment) return undefined;
+  return {
+    payment,
+    delivery: deliveries.find((d) => d.id === payment.requestId),
+    block: refundBlock(payment, payouts),
+  };
+}
+
+// Refunding the full amount of a payment. Recorded with who and why. The
+// payment is only refunded in the admin here: the real refund to the customer's
+// Mobile Money wallet has to be made by the backend.
+export async function refundPayment(id: string, reason: string): Promise<Outcome> {
+  const admin = await actor('payments.refund');
+  if (!admin) return denied;
+  const store = getStore();
+  const index = store.payments.findIndex((p) => p.id === id);
+  if (index === -1) return { ok: false, error: 'That payment no longer exists.' };
+  const result = refund(store.payments[index], admin.name, reason, stamp(), store.payouts);
+  if (!result.ok) return result;
+  store.payments[index] = result.payment;
+  record(
+    admin, 'payment.refund',
+    { type: 'payment', id, label: `${id} · ${result.payment.customerName}` },
+    result.payment.refund?.reason,
+  );
+  return { ok: true };
+}
+
+// The CSV for whatever the filter shows. Exporting is itself recorded, because
+// it takes customers' phone numbers out of the system.
+export async function exportPayments(
+  filter: PaymentFilter,
+): Promise<{ ok: true; csv: string; count: number } | { ok: false; error: string }> {
+  const admin = await actor('payments.export');
+  if (!admin) return { ok: false, error: denied.error };
+  const shown = filterPayments(getStore().payments, filter, Date.now());
+  record(
+    admin, 'payment.export',
+    { type: 'payment', id: 'export', label: `${shown.length} payments` },
+    `Period: ${filter.period}, status: ${filter.status}, type: ${filter.kind}${filter.q ? `, search: ${filter.q}` : ''}`,
+  );
+  return { ok: true, csv: paymentsCsv(shown), count: shown.length };
+}
+
+// ---------------- Payouts ----------------
+
+export async function listPayouts() {
+  await requirePermission('payouts.view');
+  await connection();
+  const { drivers, deliveries, payments, payouts } = getStore();
+  const nowMs = Date.now();
+  const owed = owedByDriver(drivers, deliveries, payments, payouts);
+  return {
+    owed,
+    payouts: [...payouts].sort(
+      (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id.localeCompare(a.id, undefined, { numeric: true }),
+    ),
+    summary: summarizePayouts(owed, payouts, nowMs - 30 * 86_400_000),
+    nowMs,
+  };
+}
+
+export async function getPayout(id: string) {
+  await requirePermission('payouts.view');
+  await connection();
+  return getStore().payouts.find((p) => p.id === id);
+}
+
+// Puts everything a driver is owed into one payout. It then waits to be paid.
+export async function createPayoutFor(driverId: string): Promise<Outcome> {
+  const admin = await actor('payouts.manage');
+  if (!admin) return denied;
+  const store = getStore();
+  const driver = store.drivers.find((d) => d.id === driverId);
+  if (!driver) return { ok: false, error: 'That driver no longer exists.' };
+  const lines = owedLines(driverId, store.deliveries, store.payments, store.payouts);
+  const result = createPayout(driver, lines, admin.name, stamp(), store.payouts);
+  if (!result.ok) return result;
+  store.payouts.push(result.payout);
+  record(admin, 'payout.create', { type: 'payout', id: result.payout.id, label: `${result.payout.id} · ${driver.name}` });
+  return { ok: true };
+}
+
+export async function markPayoutPaid(id: string, reference: string): Promise<Outcome> {
+  const admin = await actor('payouts.manage');
+  if (!admin) return denied;
+  const store = getStore();
+  const index = store.payouts.findIndex((p) => p.id === id);
+  if (index === -1) return { ok: false, error: 'That payout no longer exists.' };
+  const result = markPaid(store.payouts[index], reference, admin.name, stamp());
+  if (!result.ok) return result;
+  store.payouts[index] = result.payout;
+  record(admin, 'payout.paid', { type: 'payout', id, label: `${id} · ${result.payout.driverName}` }, result.payout.reference);
+  return { ok: true };
+}
+
+export async function cancelPayoutById(id: string, reason: string): Promise<Outcome> {
+  const admin = await actor('payouts.manage');
+  if (!admin) return denied;
+  const store = getStore();
+  const index = store.payouts.findIndex((p) => p.id === id);
+  if (index === -1) return { ok: false, error: 'That payout no longer exists.' };
+  const result = cancelPayout(store.payouts[index], reason, admin.name, stamp());
+  if (!result.ok) return result;
+  store.payouts[index] = result.payout;
+  record(admin, 'payout.cancel', { type: 'payout', id, label: `${id} · ${result.payout.driverName}` }, result.payout.cancelReason);
+  return { ok: true };
 }
 
 // ---------------- Own account ----------------

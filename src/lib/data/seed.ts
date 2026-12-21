@@ -1,16 +1,19 @@
 import { appendAudit } from '../audit';
-import { tripStatuses } from '../deliveries';
+import { breakdownOf, tripStatuses } from '../deliveries';
+import { breakdownForFare } from '../money';
 import { hashPassword } from '../password';
+import { createPayout, earningLines, markPaid } from '../payouts';
 import type {
   AuditEntry,
   Customer,
   Delivery,
   DriverAccount,
-  FailedPayment,
   Merchant,
   StaffAccount,
   PackageSize,
+  Payment,
   PaymentMethod,
+  Payout,
   Review,
   TripStatus,
   Vehicle,
@@ -19,7 +22,8 @@ import type {
 export type SeedData = {
   reviews: Review[];
   deliveries: Delivery[];
-  failedPayments: FailedPayment[];
+  payments: Payment[];
+  payouts: Payout[];
   customers: Customer[];
   drivers: DriverAccount[];
   merchants: Merchant[];
@@ -223,6 +227,73 @@ export function buildSeed(nowMs: number, options: { demoStaff?: boolean } = {}):
     };
   });
 
+  const deliveries = specs.map((spec) => buildDelivery(spec, nowMs));
+
+  // A provider-style reference such as MP261120.1043.A1042
+  const reference = (method: PaymentMethod, atIso: string, n: number) => {
+    const t = new Date(atIso);
+    const two = (v: number) => String(v).padStart(2, '0');
+    return `${method === 'mtn_momo' ? 'MP' : 'AM'}${two(t.getUTCFullYear() % 100)}${two(t.getUTCMonth() + 1)}${two(t.getUTCDate())}.${two(t.getUTCHours())}${two(t.getUTCMinutes())}.A${1000 + n}`;
+  };
+  const customerOf = (id: string) => customerSpecs.find((c) => c.id === id)!;
+
+  const drafts: Omit<Payment, 'id'>[] = [];
+  deliveries.forEach((d, i) => {
+    const paidAt = d.history[0].at;
+    drafts.push({
+      kind: 'delivery', requestId: d.id, customerId: d.customer.id, customerName: d.customer.name,
+      phone: d.customer.phone, amount: breakdownOf(d).total, method: d.paymentMethod, status: 'succeeded',
+      createdAt: iso(Date.parse(paidAt) - 40_000), completedAt: paidAt, reference: reference(d.paymentMethod, paidAt, i),
+    });
+    if (d.tip) {
+      const doneAt = iso(Date.parse(d.history[d.history.length - 1].at) + 120_000);
+      drafts.push({
+        kind: 'tip', requestId: d.id, customerId: d.customer.id, customerName: d.customer.name,
+        phone: d.customer.phone, amount: d.tip, method: d.paymentMethod, status: 'succeeded',
+        createdAt: iso(Date.parse(doneAt) - 30_000), completedAt: doneAt, reference: reference(d.paymentMethod, doneAt, 100 + i),
+      });
+    }
+  });
+  failedSpecs.forEach((f, i) => {
+    const c = customerSpecs.find((x) => x.name === f.customer)!;
+    drafts.push({
+      kind: 'delivery', requestId: f.requestId, customerId: c.id, customerName: c.name, phone: c.phone,
+      amount: f.amount, method: f.method, status: 'failed',
+      createdAt: iso(nowMs - f.minutesAgo * 60_000), failureReason: f.reason,
+    });
+    void i;
+  });
+  const ben = customerOf('cus-8');
+  drafts.push({
+    kind: 'delivery', requestId: 'req-8e11', customerId: ben.id, customerName: ben.name, phone: ben.phone,
+    amount: breakdownForFare(3000).total, method: 'mtn_momo', status: 'pending',
+    createdAt: iso(nowMs - 80_000),
+  });
+  const refundedAt = nowMs - 2 * DAY * 60_000;
+  const olivier = customerOf('cus-4');
+  drafts.push({
+    kind: 'delivery', requestId: 'req-4d33', customerId: olivier.id, customerName: olivier.name, phone: olivier.phone,
+    amount: breakdownForFare(3500).total, method: 'airtel_money', status: 'refunded',
+    createdAt: iso(refundedAt), completedAt: iso(refundedAt + 50_000), reference: reference('airtel_money', iso(refundedAt + 50_000), 77),
+    refund: { at: iso(refundedAt + 4 * 3_600_000), by: 'Rides Admin', reason: 'The driver cancelled before pickup. Customer refunded in full.' },
+  });
+  const payments: Payment[] = drafts
+    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
+    .map((draft, index) => ({ id: `PAY-${1001 + index}`, ...draft }));
+
+  // Two payouts already made: one paid, one waiting to be paid.
+  const payouts: Payout[] = [];
+  const addPayout = (driverId: string, deliveryId: string, createdMinutesAgo: number, paid?: { afterMinutes: number; reference: string }) => {
+    const driver = driverList.find((d) => d.id === driverId)!;
+    const lines = earningLines(driverId, deliveries, payments).filter((l) => l.deliveryId === deliveryId && l.kind === 'delivery');
+    const made = createPayout(driver, lines, 'Rides Admin', iso(nowMs - createdMinutesAgo * 60_000), payouts);
+    if (!made.ok) return;
+    const finished = paid ? markPaid(made.payout, paid.reference, 'Rides Admin', iso(nowMs - (createdMinutesAgo - paid.afterMinutes) * 60_000)) : made;
+    payouts.push(finished.ok ? finished.payout : made.payout);
+  };
+  addPayout('driver-2', 'DLV-1014', 1440, { afterMinutes: 30, reference: 'AM261209.1130.B4421' });
+  addPayout('driver-3', 'DLV-1012', 180);
+
   const owner = { id: 'owner', name: 'Rides Admin', role: 'owner' as const };
   // The history of what the owner has already done, oldest first.
   const events: { at: number; run: (log: AuditEntry[]) => AuditEntry[] }[] = [
@@ -237,6 +308,27 @@ export function buildSeed(nowMs: number, options: { demoStaff?: boolean } = {}):
             iso(nowMs - r.decidedMinutesAgo! * 60_000), r.reason,
           ),
       })),
+    ...payments
+      .filter((pay) => pay.refund)
+      .map((pay) => ({
+        at: Date.parse(pay.refund!.at),
+        run: (log: AuditEntry[]) =>
+          appendAudit(log, owner, 'payment.refund', { type: 'payment' as const, id: pay.id, label: `${pay.id} · ${pay.customerName}` }, pay.refund!.at, pay.refund!.reason),
+      })),
+    ...payouts.flatMap((po) => [
+      {
+        at: Date.parse(po.createdAt),
+        run: (log: AuditEntry[]) =>
+          appendAudit(log, owner, 'payout.create', { type: 'payout' as const, id: po.id, label: `${po.id} · ${po.driverName}` }, po.createdAt),
+      },
+      ...(po.status === 'paid'
+        ? [{
+            at: Date.parse(po.paidAt!),
+            run: (log: AuditEntry[]) =>
+              appendAudit(log, owner, 'payout.paid', { type: 'payout' as const, id: po.id, label: `${po.id} · ${po.driverName}` }, po.paidAt!, po.reference),
+          }]
+        : []),
+    ]),
     ...[
       ...customerList.filter((c) => c.suspension).map((c) => ({ type: 'customer' as const, p: c })),
       ...driverList.filter((d) => d.suspension).map((d) => ({ type: 'driver' as const, p: d })),
@@ -267,12 +359,10 @@ export function buildSeed(nowMs: number, options: { demoStaff?: boolean } = {}):
     : [];
 
   return {
-    deliveries: specs.map((spec) => buildDelivery(spec, nowMs)),
+    deliveries,
     reviews,
-    failedPayments: failedSpecs.map(({ minutesAgo, ...rest }) => ({
-      ...rest,
-      at: iso(nowMs - minutesAgo * 60_000),
-    })),
+    payments,
+    payouts,
     customers: customerList,
     drivers: driverList,
     merchants: merchantList,

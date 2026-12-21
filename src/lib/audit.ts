@@ -12,6 +12,11 @@ export const auditActionLabels: Record<AuditAction, string> = {
   'staff.change_role': 'Changed a staff role',
   'staff.deactivate': 'Switched off a staff account',
   'staff.reactivate': 'Switched on a staff account',
+  'payment.refund': 'Refunded a payment',
+  'payment.export': 'Exported payments',
+  'payout.create': 'Created a driver payout',
+  'payout.paid': 'Marked a payout as paid',
+  'payout.cancel': 'Cancelled a payout',
 };
 
 // Filter groups for the audit page.
@@ -21,6 +26,7 @@ export const auditGroups = {
   registrations: { label: 'Registrations', test: (a: AuditAction) => a.startsWith('review.') },
   people: { label: 'Account suspensions', test: (a: AuditAction) => a.startsWith('person.') },
   staff: { label: 'Staff changes', test: (a: AuditAction) => a.startsWith('staff.') },
+  money: { label: 'Payments and payouts', test: (a: AuditAction) => a.startsWith('payment.') || a.startsWith('payout.') },
 } as const;
 
 export type AuditGroup = keyof typeof auditGroups;
