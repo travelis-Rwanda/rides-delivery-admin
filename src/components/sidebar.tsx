@@ -27,6 +27,17 @@ export async function Sidebar() {
           },
         ]
       : []),
+    ...(can(admin.role, "payments.view") || can(admin.role, "payouts.view")
+      ? [
+          {
+            label: "Money",
+            items: [
+              ...(can(admin.role, "payments.view") ? [{ href: "/payments", label: "Payments" }] : []),
+              ...(can(admin.role, "payouts.view") ? [{ href: "/payouts", label: "Payouts" }] : []),
+            ],
+          },
+        ]
+      : []),
     ...(can(admin.role, "staff.manage") || can(admin.role, "audit.view")
       ? [
           {

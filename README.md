@@ -6,6 +6,8 @@ The admin site for Rides Delivery. It covers:
 - **Registrations**: review shops, restaurants and drivers, then approve them or reject them with a reason. Approving opens the account.
 - **Deliveries**: every paid delivery, its progress, money split, proof of delivery and the customer's rating.
 - **People**: customers, drivers, and shops and restaurants, each with a profile, activity numbers, and suspend or reactivate (with a reason).
+- **Payments**: every Mobile Money payment (deliveries and tips) with filters, a money split, refunds (with a reason), and a CSV download.
+- **Payouts**: what each driver has earned, creating a payout, and marking it paid with the transfer reference.
 - **Staff and roles**: who can sign in and what they can do (Owner, Reviewer, Support, Finance).
 - **Audit log**: a record of who did what and when. Entries are only ever added.
 
@@ -29,9 +31,9 @@ For production, copy `.env.example` to `.env.local` and set `ADMIN_EMAIL`, `ADMI
 | Role | Can do |
 |---|---|
 | Owner | Everything, including staff accounts and the audit log |
-| Reviewer | Approve or reject registrations; view deliveries and people |
-| Support | Suspend and reactivate customers, drivers and shops; view registrations, deliveries and people |
-| Finance | View deliveries and people (read-only) |
+| Reviewer | Approve or reject registrations; view deliveries and people (no access to money) |
+| Support | Suspend and reactivate customers, drivers and shops; view registrations, deliveries, people and payments |
+| Finance | Payments, refunds, CSV export and driver payouts; view deliveries and people |
 
 The role is looked up on every request, so changing someone's role or switching their account off takes effect immediately, even for a session that is already open. Nobody can change their own role or switch themselves off. Five wrong passwords lock that email for 15 minutes.
 

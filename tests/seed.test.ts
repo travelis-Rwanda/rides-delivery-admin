@@ -9,7 +9,7 @@ const NOW = Date.parse('2026-11-20T10:00:00Z');
 const seed = buildSeed(NOW);
 
 test('every id is unique', () => {
-  for (const list of [seed.reviews, seed.deliveries, seed.failedPayments]) {
+  for (const list of [seed.reviews, seed.deliveries, seed.payments, seed.payouts]) {
     const ids = list.map((item) => item.id);
     assert.equal(new Set(ids).size, ids.length);
   }

@@ -55,18 +55,52 @@ export type Delivery = {
   rating?: { stars: number; review: string; at: string };
 };
 
-// A payment that did not go through, kept so an admin can follow it up.
-export type FailedPayment = {
+// ---- Payments and payouts ----
+
+export type PaymentKind = 'delivery' | 'tip';
+export type PaymentStatus = 'pending' | 'succeeded' | 'failed' | 'refunded';
+
+// One payment by a customer through Mobile Money: a delivery, or a tip.
+export type Payment = {
   id: string;
-  requestId: string;
-  customer: string;
-  amount: number;
+  kind: PaymentKind;
+  requestId: string; // the delivery, or the request that never became one
+  customerId: string;
+  customerName: string;
+  phone: string;
+  amount: number; // whole RWF
   method: PaymentMethod;
-  reason: string;
-  at: string;
+  status: PaymentStatus;
+  createdAt: string;
+  completedAt?: string;
+  reference?: string; // the Mobile Money provider's transaction reference
+  failureReason?: string;
+  refund?: { at: string; by: string; reason: string };
 };
 
+export type PayoutStatus = 'pending' | 'paid' | 'cancelled';
 
+// One thing a driver is owed: the fare for a delivery, or a tip on it.
+export type PayoutItem = { deliveryId: string; kind: PaymentKind; amount: number };
+
+// Money sent to a driver. It starts pending, then is marked paid once the
+// transfer has been made, with the provider's reference.
+export type Payout = {
+  id: string;
+  driverId: string;
+  driverName: string;
+  amount: number;
+  items: PayoutItem[];
+  status: PayoutStatus;
+  createdAt: string;
+  createdBy: string;
+  paidAt?: string;
+  paidBy?: string;
+  reference?: string;
+  cancelledAt?: string;
+  cancelledBy?: string;
+  cancelReason?: string;
+};
 
 // ---- Staff, roles and the audit log ----
 
@@ -79,7 +113,12 @@ export type Permission =
   | 'people.view'
   | 'people.suspend'
   | 'staff.manage'
-  | 'audit.view';
+  | 'audit.view'
+  | 'payments.view'
+  | 'payments.refund'
+  | 'payments.export'
+  | 'payouts.view'
+  | 'payouts.manage';
 
 // Someone who works in the admin. Their role is looked up on every request, so
 // changing it, or switching the account off, takes effect straight away.
@@ -109,7 +148,12 @@ export type AuditAction =
   | 'staff.create'
   | 'staff.change_role'
   | 'staff.deactivate'
-  | 'staff.reactivate';
+  | 'staff.reactivate'
+  | 'payment.refund'
+  | 'payment.export'
+  | 'payout.create'
+  | 'payout.paid'
+  | 'payout.cancel';
 
 export type AuditTarget =
   | 'session'
@@ -117,7 +161,9 @@ export type AuditTarget =
   | 'customer'
   | 'driver'
   | 'merchant'
-  | 'staff';
+  | 'staff'
+  | 'payment'
+  | 'payout';
 
 // One line in the record of who did what. Entries are only ever added.
 export type AuditEntry = {
